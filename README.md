@@ -30,12 +30,17 @@ shipped back → backend classifies each behaviour to MITRE ATT&CK → report on
 ## Repository layout
 
 ```
-backend/          Spring Boot API (detonation, telemetry, ATT&CK, posture, audit)
+backend/          Spring Boot API — one package per capability:
+                    detonation/  trigger, async launcher, audit log
+                    telemetry/   Sysmon ingest + MITRE ATT&CK classification + report
+                    posture/     endpoint self-assessment scoring
+                    common/      shared API envelope + error handling
+                    config/      CORS, API-key filter, async pool, VMware/simulation properties
 frontend/         React app (simulation, /dashboard, self-diagnosis)
 vm_scripts/       Sysmon config, telemetry shipper, isolation-verification
 diagnostic_agent/ endpoint posture self-assessment agent (8 CIS-style checks)
 network/          isolated-lab topology + INetSim sink config
-novnc_docker/     vendored noVNC for guest streaming
+novnc_docker/     vendored noVNC 1.6.0 for guest streaming (see novnc_docker/VENDORING.md)
 docs/             THREAT_MODEL.md (STRIDE + DFD), openapi.yaml
 ```
 
@@ -62,6 +67,17 @@ cd backend && HACKSIM_API_KEY=... VMWARE_GUEST_PASSWORD=... ./gradlew bootRun
 
 Prerequisites: VMware Fusion with a guest snapshot named `clean` (logged in), Sysmon installed from
 [`vm_scripts/`](vm_scripts/), and the isolated network from [`network/`](network/).
+
+### Guest screen streaming (noVNC)
+
+Not part of Compose — it proxies to the VNC server inside the guest, so it is started separately:
+
+```bash
+docker build -t hacksim-novnc ./novnc_docker
+docker run -d -p 8080:80 -e VNC_SERVER="host.docker.internal:5901" --name my-hacksim hacksim-novnc
+```
+
+The frontend links to it via `REACT_APP_NOVNC_URL` (default `http://localhost:8080`).
 
 ## Security
 
