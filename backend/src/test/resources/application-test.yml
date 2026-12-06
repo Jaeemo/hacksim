@@ -1,0 +1,12 @@
+# 테스트 전용 덮어쓰기 설정 (@ActiveProfiles("test")로 활성화).
+# 메인 application.yml 위에 병합되므로 여기에는 테스트에서 달라지는 값만 둔다.
+spring:
+  datasource:
+    url: jdbc:h2:mem:hacksim-test
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false

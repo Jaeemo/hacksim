@@ -27,6 +27,9 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/hacksim
       DB_USERNAME: hacksim
       DB_PASSWORD: ${POSTGRES_PASSWORD:-hacksim-local}
+      # AI 보안 점검 (유료): 호스트 셸에서 두 값을 넘길 때만 동작한다.
+      AI_ASSESSMENT_ENABLED: ${AI_ASSESSMENT_ENABLED:-false}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - hacksim-data:/app/data
     depends_on:

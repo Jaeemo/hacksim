@@ -9,12 +9,12 @@ security:
 
 spring:
   datasource:
-    url: ${DB_URL:jdbc:h2:file:./data/hacksim;AUTO_SERVER=TRUE}
-    username: ${DB_USERNAME:sa}
-    password: ${DB_PASSWORD:}
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/hacksim}
+    username: ${DB_USERNAME:hacksim}
+    password: ${DB_PASSWORD:hacksim-local}
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     open-in-view: false
 
 vmware:
@@ -34,3 +34,15 @@ simulation:
     worm: '${SIMULATION_WORM_SHORTCUT:C:\Users\ahn jae-u\Desktop\Worm.lnk}'
     spyware: '${SIMULATION_SPYWARE_SHORTCUT:C:\Users\ahn jae-u\Desktop\Spyware.lnk}'
     trojan: '${SIMULATION_TROJAN_SHORTCUT:C:\Users\ahn jae-u\Desktop\Trojan.lnk}'
+
+# AI 보안 점검: 텔레메트리 수집이 끝나면 Claude가 실행 결과를 분석해 권고 리포트를 발행한다.
+# 비용이 드는 기능이라 명시적으로 켤 때만 동작한다. API 키는 ANTHROPIC_API_KEY 환경변수로만 받는다.
+ai:
+  assessment:
+    enabled: ${AI_ASSESSMENT_ENABLED:false}
+    model: claude-opus-5-5
+    max-tokens: 16000
+    max-events-in-prompt: 150
+    max-field-length: 300
+    max-assessments-per-run: 3
+    timeout-seconds: 180

@@ -24,3 +24,8 @@ node_modules/
 
 # Preserved (disabled) nested git history — see git setup notes
 /frontend/.git.bak/
+
+# Local secrets (e.g. ANTHROPIC_API_KEY for the AI assessment) — never commit
+.env
+.env.*
+!.env.example

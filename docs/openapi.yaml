@@ -4,7 +4,7 @@ info:
   version: 0.0.1
   description: >
     Backend for the Hacksim malware-detonation sandbox: triggers detonations, ingests guest
-    telemetry, returns ATT&CK-mapped behavioural reports, and stores endpoint posture self-assessments.
+    telemetry, returns ATT&CK-mapped behavioural reports, and publishes AI security assessments.
 servers:
   - url: http://localhost:5001
     description: Local development
@@ -98,30 +98,33 @@ paths:
               schema: { $ref: '#/components/schemas/DetonationReport' }
         '404': { description: Run not found }
 
-  /api/posture:
-    post:
-      summary: Submit an endpoint posture self-assessment
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PostureReportRequest' }
-      responses:
-        '200':
-          description: Stored report with server-computed score
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/PostureReportResponse' }
+  /api/runs/{runId}/assessment:
     get:
-      summary: Recent posture reports
+      summary: Latest AI security assessment for a run
+      description: >
+        Generated automatically after telemetry is committed (when ai.assessment.enabled=true).
+        There is no endpoint that triggers an assessment, so clients cannot spend API credit.
+      parameters:
+        - { name: runId, in: path, required: true, schema: { type: integer, format: int64 } }
       responses:
         '200':
-          description: Up to 20 most recent reports
+          description: Latest attempt (PENDING, COMPLETED, REFUSED or FAILED)
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/PostureReportResponse' }
+              schema: { $ref: '#/components/schemas/AssessmentResponse' }
+        '404': { description: Run not found, or no assessment yet }
+
+  /api/runs/{runId}/assessment/markdown:
+    get:
+      summary: Download the latest completed assessment as a Markdown report
+      parameters:
+        - { name: runId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: Markdown report (Content-Disposition attachment)
+          content:
+            text/markdown: { schema: { type: string } }
+        '404': { description: Run not found, or no completed assessment }
 
 components:
   securitySchemes:
@@ -186,6 +189,7 @@ components:
           items:
             type: object
             properties:
+              id: { type: integer, format: int64 }
               eventType: { type: string }
               occurredAt: { type: string, format: date-time }
               actor: { type: string }
@@ -193,30 +197,45 @@ components:
               detail: { type: string, nullable: true }
               attackTechniqueId: { type: string, nullable: true }
               attackTechniqueName: { type: string, nullable: true }
-    PostureCheck:
+    AssessmentResponse:
       type: object
       properties:
-        checkId: { type: string }
-        name: { type: string }
-        status: { type: string, enum: [PASS, WARN, FAIL] }
-        severity: { type: string, enum: [LOW, MEDIUM, HIGH] }
-        detail: { type: string }
-    PostureReportRequest:
-      type: object
-      properties:
-        hostId: { type: string }
-        os: { type: string }
-        checks:
-          type: array
-          items: { $ref: '#/components/schemas/PostureCheck' }
-    PostureReportResponse:
-      type: object
-      properties:
-        id: { type: integer, format: int64 }
-        hostId: { type: string }
-        os: { type: string }
-        score: { type: integer }
-        reportedAt: { type: string, format: date-time }
-        checks:
-          type: array
-          items: { $ref: '#/components/schemas/PostureCheck' }
+        runId: { type: integer, format: int64 }
+        status: { type: string, enum: [PENDING, COMPLETED, REFUSED, FAILED] }
+        eventCount: { type: integer }
+        model: { type: string, example: claude-opus-5-5 }
+        overallSeverity: { type: string, nullable: true, enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO] }
+        failureReason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+        assessment:
+          type: object
+          nullable: true
+          properties:
+            summary: { type: string }
+            overallSeverity: { type: string, enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO] }
+            findings:
+              type: array
+              items:
+                type: object
+                properties:
+                  title: { type: string }
+                  severity: { type: string, enum: [CRITICAL, HIGH, MEDIUM, LOW, INFO] }
+                  attackTechniqueIds: { type: array, items: { type: string } }
+                  evidenceEventIds: { type: array, items: { type: integer, format: int64 } }
+                  explanation: { type: string }
+            recommendations:
+              type: array
+              items:
+                type: object
+                properties:
+                  priority: { type: string, enum: [IMMEDIATE, SHORT_TERM, LONG_TERM] }
+                  action: { type: string }
+                  rationale: { type: string }
+            injectionAttempts:
+              type: array
+              items:
+                type: object
+                properties:
+                  eventId: { type: integer, format: int64 }
+                  description: { type: string }

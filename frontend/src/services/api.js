@@ -36,12 +36,21 @@ export const fetchReport = async (runId) => {
   return data;
 };
 
-export const fetchPostureReports = async () => {
-  const response = await fetch(`${API_BASE_URL}/api/posture`);
+// AI 보안 점검: 텔레메트리 수집 후 백엔드가 자동으로 생성한다. 아직 없으면(404) null.
+export const fetchAssessment = async (runId) => {
+  const response = await fetch(`${API_BASE_URL}/api/runs/${runId}/assessment`);
 
-  if (!response.ok) {
-    throw new Error(`자가진단 결과 조회 실패 (Status: ${response.status})`);
+  if (response.status === 404) {
+    return null;
   }
 
-  return response.json();
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.message || `AI 점검 결과 조회 실패 (Status: ${response.status})`);
+  }
+
+  return data;
 };
+
+export const assessmentMarkdownUrl = (runId) => `${API_BASE_URL}/api/runs/${runId}/assessment/markdown`;

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Activity, AlertTriangle, ArrowLeft, Crosshair, RefreshCw } from 'lucide-react';
 import { fetchReport, fetchRuns } from '../services/api';
+import AiAssessmentSection from '../components/AiAssessmentSection';
 
 const STATUS_STYLES = {
   TRIGGERED: 'bg-green-500/20 text-green-300 border-green-500/40',
@@ -170,6 +171,8 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              <AiAssessmentSection runId={report.runId} />
+
               <Section icon={<Crosshair className="h-5 w-5" />} title={`MITRE ATT&CK 기법 (${report.attackTechniques.length})`}>
                 {report.attackTechniques.length === 0 ? (
                   <p className="text-sm text-gray-500">매핑된 기법이 없습니다.</p>
@@ -202,6 +205,7 @@ export default function DashboardPage() {
                     <table className="w-full text-left text-sm">
                       <thead className="text-xs uppercase text-gray-500">
                         <tr>
+                          <th className="px-2 py-2">#</th>
                           <th className="px-2 py-2">시각</th>
                           <th className="px-2 py-2">유형</th>
                           <th className="px-2 py-2">행위 주체</th>
@@ -210,8 +214,9 @@ export default function DashboardPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {report.events.map((ev, idx) => (
-                          <tr key={idx} className="border-t border-white/5 align-top">
+                        {report.events.map((ev) => (
+                          <tr key={ev.id} className="border-t border-white/5 align-top">
+                            <td className="px-2 py-2 font-mono text-xs text-gray-500">{ev.id}</td>
                             <td className="whitespace-nowrap px-2 py-2 text-gray-400">{formatTime(ev.occurredAt)}</td>
                             <td className="px-2 py-2 font-mono text-xs text-gray-300">{ev.eventType}</td>
                             <td className="break-all px-2 py-2 font-mono text-xs text-gray-400">{ev.actor}</td>

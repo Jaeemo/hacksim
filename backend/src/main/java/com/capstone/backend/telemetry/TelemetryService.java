@@ -3,6 +3,7 @@ package com.capstone.backend.telemetry;
 import com.capstone.backend.common.RunNotFoundException;
 import com.capstone.backend.detonation.DetonationRun;
 import com.capstone.backend.detonation.DetonationRunRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,13 +20,16 @@ public class TelemetryService {
     private final DetonationRunRepository runRepository;
     private final TelemetryEventRepository eventRepository;
     private final AttackClassifier attackClassifier;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TelemetryService(DetonationRunRepository runRepository,
                             TelemetryEventRepository eventRepository,
-                            AttackClassifier attackClassifier) {
+                            AttackClassifier attackClassifier,
+                            ApplicationEventPublisher eventPublisher) {
         this.runRepository = runRepository;
         this.eventRepository = eventRepository;
         this.attackClassifier = attackClassifier;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -50,6 +54,8 @@ public class TelemetryService {
         }
 
         eventRepository.saveAll(events);
+        // 커밋 이후에만 리스너가 실행된다(@TransactionalEventListener). 롤백되면 AI 점검도 돌지 않는다.
+        eventPublisher.publishEvent(new TelemetryIngestedEvent(runId, events.size()));
         return events.size();
     }
 
