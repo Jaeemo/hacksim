@@ -3,8 +3,9 @@ info:
   title: Hacksim API
   version: 0.0.1
   description: >
-    Backend for the Hacksim malware-detonation sandbox: triggers detonations, ingests guest
-    telemetry, returns ATT&CK-mapped behavioural reports, and publishes AI security assessments.
+    Backend for Hacksim, a malicious-file drill system that runs self-written simulations (no real
+    malware): starts drills, ingests guest telemetry, returns ATT&CK-mapped behavioural reports, and
+    publishes AI security assessments.
 servers:
   - url: http://localhost:5001
     description: Local development

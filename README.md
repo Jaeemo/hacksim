@@ -1,120 +1,152 @@
-# Hacksim — malware-detonation & analysis sandbox
+# Hacksim — 직원용 악성파일 모의훈련 시스템
 
-> 악성코드 디토네이션·분석 샌드박스 (보안 포트폴리오). 자매 프로젝트: `ksd-settlement` (증권 결제·예탁 시스템).
+수상한 파일을 열면 어떤 일이 벌어지는지 직원이 안전하게 겪어 보는 보안 교육용 웹 시스템입니다.
+악성코드의 종류를 배우고, 브라우저 속 가짜 바탕화면에서 의심 파일을 열어 본 뒤, 훈련용 윈도우
+가상머신(VM)에서 모의 감염을 체험합니다. VM에서 일어난 일은 기록으로 모아 공격 기법별로 보여 줍니다.
 
-Hacksim teaches malware behaviour through a three-stage experience and turns the hands-on stage into a
-small malware sandbox: learn about malware → experience a safe in-browser simulation → **detonate a
-real sample in an isolated VM**, capture its behaviour, and read an ATT&CK-mapped report → an **AI
-security assessment** explains what happened, sets defensive recommendations, and publishes a report.
+> **실제 악성코드는 쓰지 않습니다.** 네 가지 시나리오는 모두 캡스톤 팀에서 만든 훈련용 스크립트입니다.
+>
+> 캡스톤 프로젝트로 시작했고, 지금은 모의훈련 시스템으로 고쳐 나가는 중입니다.
+> 아직 안 되는 것은 [지금의 한계](#지금의-한계)에 적었습니다.
 
-> Security note: this project executes real malware. It is meant to run only in the isolated lab
-> described in [`network/`](network/) and [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md). Do not point
-> it at anything you care about.
+## 훈련 시나리오
 
-## Architecture
+| 시나리오 | 훈련에서 보이는 것 | 실제로 하는 일 |
+|---|---|---|
+| 랜섬웨어 | 파일이 잠기고 몸값을 요구하는 안내문이 뜬다 | 연습용 폴더 하나에서만 파일을 단순 변환(XOR)하고 이름 끝에 `.hwan1_locked`를 붙인다 |
+| 웜 | 파일이 여러 폴더로 번진다 | 연습용 폴더 안에만 표시용 더미 파일을 만든다. 네트워크로 퍼지지 않는다 |
+| 스파이웨어 | 입력한 내용이 해커 화면에 나타난다 | 가짜 로그인 창에 입력한 내용을 같은 PC 화면에 다시 보여 준다. 밖으로 보내지 않는다 |
+| 트로이목마 | 게임을 설치하던 중 배경화면이 바뀐다 | 배경화면을 바꾸고 가짜 접속 메시지를 띄운다. 어디에도 접속하지 않는다 |
 
-![data-flow diagram](docs/dfd.svg)
+스크립트는 훈련용 VM 안에 있으며, 이 저장소에는 아직 넣지 않았습니다.
 
-| Tier | Tech | Role |
-|------|------|------|
-| Frontend | React + Tailwind | learning content, safe simulation, analysis dashboard with AI assessment |
-| Backend | Spring Boot 4, Java 17, JPA/PostgreSQL + Flyway | detonation orchestration, audit log, telemetry ingest + ATT&CK mapping, AI assessment |
-| AI assessment | Claude API (Anthropic Java SDK) | explains each run, recommends defences, publishes a Markdown report |
-| Detonation guest | VMware Fusion (Windows) + Sysmon | where the sample runs; behaviour shipped to the backend |
-| Fake-net | INetSim | answers C2/DNS locally so there is no real egress |
-| noVNC | Docker | streams the guest screen to the browser |
+## 훈련이 진행되는 순서
 
-The detonation flow: `POST /api/start-simulation/{type}` (API-key guarded) → revert guest to a clean
-snapshot → run the sample on a background worker (202 returned immediately) → Sysmon telemetry is
-shipped back → backend classifies each behaviour to MITRE ATT&CK → report on the dashboard → once the
-telemetry is committed, an AI security assessment is generated automatically (when enabled).
-
-## Repository layout
-
-```
-backend/          Spring Boot API — one package per capability:
-                    detonation/  trigger, async launcher, audit log
-                    telemetry/   Sysmon ingest + MITRE ATT&CK classification + report
-                    analysis/    AI security assessment (Claude) + Markdown report export
-                    common/      shared API envelope + error handling
-                    config/      CORS, API-key filter, async pool, VMware/simulation properties
-frontend/         React app (simulation, /dashboard with AI assessment)
-vm_scripts/       Sysmon config, telemetry shipper, isolation-verification
-network/          isolated-lab topology + INetSim sink config
-novnc_docker/     vendored noVNC 1.6.0 for guest streaming (see novnc_docker/VENDORING.md)
-docs/             THREAT_MODEL.md (STRIDE + DFD), openapi.yaml
+```mermaid
+flowchart LR
+    U["직원 브라우저"] -->|"1. 훈련 시작"| S["서버"]
+    S -->|"2. 실행 명령"| V["훈련용 윈도우 VM"]
+    V -->|"3. 화면 중계"| U
+    V -->|"4. 활동 기록"| S
+    S -->|"5. 분류해서 저장"| D[("데이터베이스")]
+    S -->|"6. 결과 화면"| U
 ```
 
-## Running it
+1. 직원이 시나리오를 고르면 서버가 실행 이력을 남깁니다.
+2. 서버가 VM에 모의 스크립트를 실행하라고 명령합니다.
+3. VM 화면이 브라우저로 중계되어, 직원이 자기 PC에서 보고 조작합니다.
+4. VM에 설치한 Sysmon(윈도우 활동 기록 도구)의 기록을 서버로 보냅니다. 지금은 사람이 전송 스크립트를
+   직접 실행해야 합니다.
+5. 서버가 정해 둔 규칙으로 기록을 MITRE ATT&CK(공격 기법에 번호를 붙인 공개 목록)에 맞춰 분류해 저장합니다.
+6. 대시보드에서 결과를 확인합니다.
 
-### Web / analysis tier (Docker Compose)
+## 기술 구성
+
+| 부분 | 기술 | 하는 일 |
+|---|---|---|
+| 화면 | React 18, Tailwind CSS | 학습, 브라우저 체험, 결과 대시보드 |
+| 서버 | Spring Boot 4.0, Java 17 | 훈련 실행, 이력 저장, 활동 기록 수집과 분류 |
+| 데이터베이스 | PostgreSQL 16, Flyway | 이력과 기록 보관, 표 구조 변경 관리 |
+| 훈련용 VM | VMware Fusion, Windows, Sysmon | 모의 스크립트 실행, 활동 기록 |
+| 화면 중계 | noVNC, Docker | VM 화면을 브라우저로 전달 |
+| 선택 기능 | Claude API | 결과를 쉽게 설명하고 보안 권고 작성 (기본은 꺼짐) |
+
+## 지금의 한계
+
+2026년 12월 27일에 코드와 실행 결과를 점검한 기준입니다.
+
+| 항목 | 지금 상태 |
+|---|---|
+| 탐지 정확도 | 규칙이 너무 넓습니다. 평범한 윈도우 활동을 본떠 만든 기록 5건을 모두 공격으로 분류했습니다. 반대로 훈련용 랜섬웨어가 만드는 `.hwan1_locked` 파일은 놓쳤습니다. VM에서 모은 실제 기록으로는 아직 재지 않았습니다 |
+| 로그인과 권한 | 로그인이 없습니다. 훈련을 시작할 때만 API 키를 확인하는데, 기본 키가 화면 코드에 들어 있어 비밀이 아닙니다. 조회와 기록 전송은 서버에 접속할 수 있는 누구나 할 수 있습니다 |
+| 실행한 사람 | IP 주소만 남아 누가 훈련했는지 알 수 없습니다 |
+| VM 되돌리기 | 실행 전에 VM을 깨끗한 상태(스냅샷)로 되돌리는 코드는 있지만, 개발용 VM에 스냅샷이 없어 실제로 확인하지 못했습니다 |
+| 네트워크 격리 | [설계](network/README.md)만 있고 적용 전입니다. 개발용 VM은 일반 네트워크에 연결되어 있습니다 |
+| AI 보안 점검 | AI가 근거로 든 기록 번호가 실제로 있는지 확인하는 검사가 아직 비어 있습니다 |
+| 자동 검사(CI) | 빌드나 테스트가 깨지면 실패로 표시되지만, 취약점 검사는 결과를 보여 주기만 합니다 |
+
+## 다음 단계
+
+1. **탐지 정확도 측정**: 정상 사용과 모의 공격을 여러 번 실행해 잘못 잡은 것(오탐)과 놓친 것(미탐)을
+   표로 정리하고, 규칙을 고친 뒤 다시 잽니다.
+2. **로그인, 권한, 접속기록**: 누가 언제 훈련했는지 남기고 부서별 결과를 통계로 보여 줍니다.
+3. **백업과 복구 훈련**: 데이터베이스를 지웠다가 되살리고 걸린 시간을 기록합니다.
+4. **지원이 끝나는 도구 교체**: Spring Boot 4.0은 4.2로, Create React App은 Vite로 바꿉니다.
+
+## 실행 방법
+
+### 웹과 서버만 실행
 
 ```bash
 docker compose up --build
-# frontend  -> http://localhost:3000
-# backend   -> http://localhost:5001
 ```
 
-This runs everything except detonation (a container can't reach the host's VMware Fusion). The
-dashboard, telemetry ingest, reports, and AI assessment all work; `VMWARE_REVERT_BEFORE_RUN=false` here.
+화면은 <http://localhost:3000>, 서버는 <http://localhost:5001>에서 열립니다. 학습, 브라우저 체험,
+대시보드를 볼 수 있습니다. 컨테이너는 VMware를 조작할 수 없어서 VM 실행 요청은 실패로 기록됩니다.
 
-### Full detonation (on the host)
+### VM 체험까지 실행 (macOS, VMware Fusion)
 
-Detonation needs host-level `vmrun`, so run the backend on the host instead of in a container:
+준비물은 모의 스크립트의 바로가기가 바탕화면에 있는 윈도우 VM과, 되돌릴 기준이 되는 `clean`
+스냅샷입니다. 스냅샷이 없으면 `VMWARE_REVERT_BEFORE_RUN=false`를 추가해 되돌리기를 끕니다.
+
+VMware를 조작해야 하므로 서버는 맥에서 직접 실행합니다.
 
 ```bash
-cd backend && HACKSIM_API_KEY=... VMWARE_GUEST_PASSWORD=... ./gradlew bootRun
+docker compose up -d --build --no-deps postgres frontend
 ```
 
-Prerequisites: VMware Fusion with a guest snapshot named `clean` (logged in), Sysmon installed from
-[`vm_scripts/`](vm_scripts/), and the isolated network from [`network/`](network/).
+```bash
+cd backend && VMWARE_GUEST_VMX_PATH=... VMWARE_GUEST_USERNAME=... VMWARE_GUEST_PASSWORD=... ./gradlew bootRun
+```
 
-### AI security assessment (optional, paid)
+바로가기 위치 같은 나머지 설정은 [`application.yml`](backend/src/main/resources/application.yml)에 있습니다.
+활동 기록을 모으는 방법은 [`vm_scripts/README.md`](vm_scripts/README.md)를 참고하세요.
 
-Off by default because every assessment is a paid Claude API call. Turn it on for the backend only —
-the key is read from the backend's environment and never reaches the React bundle:
+### VM 화면을 브라우저로 보기 (noVNC)
+
+VMware가 5901번 포트로 내보내는 VM 화면을 <http://localhost:8080>으로 중계합니다.
+
+```bash
+docker build -t hacksim-novnc ./novnc_docker
+```
+
+```bash
+docker run --rm -d -p 8080:80 -e VNC_SERVER=host.docker.internal:5901 --name hacksim-novnc hacksim-novnc
+```
+
+### AI 보안 점검 (선택, 유료)
+
+분류가 끝난 결과를 Claude API로 보내 쉬운 설명과 보안 권고를 받습니다. 호출할 때마다 비용이 들어 기본은
+꺼져 있습니다.
 
 ```bash
 AI_ASSESSMENT_ENABLED=true ANTHROPIC_API_KEY=... docker compose up --build
 ```
 
-After `ship_telemetry.ps1` posts a run's telemetry, the backend assesses it in the background
-(`claude-opus-5-5`, structured output) and stores the result. The dashboard shows it under
-"AI 보안 점검"; `GET /api/runs/{id}/assessment/markdown` downloads the report.
+VM에서 온 기록은 조작될 수 있다고 보고 이렇게 설계했습니다.
 
-Security design — telemetry strings are written by the malware, so the AI is treated as a new trust
-boundary (see [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), boundary 5):
+- AI는 설명만 합니다. 공격 기법 분류는 서버의 규칙이 정하고, AI는 그 결과를 바꾸지 못합니다.
+- 기록은 길이를 제한하고, 따라야 할 지시가 아니라 분석할 자료로 구분해서 보냅니다.
+- 훈련 한 번에 최대 3번만 호출해 비용을 제한합니다.
 
-- The AI only explains; ATT&CK verdicts stay with the rule-based `AttackClassifier`.
-- Telemetry is truncated, JSON-encoded with `<`/`>` escaped, and fenced as data the model must not obey;
-  manipulation attempts are reported as findings (MITRE ATLAS AML.T0051).
-- Output is schema-constrained, then validated server-side (cited event ids must exist); the UI renders
-  it as text only and the Markdown export escapes link/image/HTML syntax.
-- No endpoint triggers an assessment; results are cached per event count and capped per run
-  (`ai.assessment.max-assessments-per-run`) so unauthenticated ingest cannot run up the bill.
-
-### Guest screen streaming (noVNC)
-
-Not part of Compose — it proxies to the VNC server inside the guest, so it is started separately:
+## 테스트
 
 ```bash
-docker build -t hacksim-novnc ./novnc_docker
-docker run -d -p 8080:80 -e VNC_SERVER="host.docker.internal:5901" --name my-hacksim hacksim-novnc
+cd backend && ./gradlew test
 ```
 
-The frontend links to it via `REACT_APP_NOVNC_URL` (default `http://localhost:8080`).
+분류 규칙, 기록 수집, API 키 확인, AI 점검 흐름을 검사합니다. 테스트는 메모리 데이터베이스(H2)로 실행됩니다.
 
-## Security
+## 폴더와 문서
 
-- API key (`X-API-Key`) required on the detonation trigger; rejects are audit-logged.
-- Every detonation persisted (non-repudiation); behaviour mapped to MITRE ATT&CK server-side.
-- Snapshot auto-revert + network isolation contain the sample; `vm_scripts/verify_isolation.ps1`
-  gates the baseline snapshot.
-- CI (`.github/workflows/ci.yml`) runs build/tests, `npm audit`, Semgrep SAST, and Trivy.
-- Full analysis: [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md). API: [`docs/openapi.yaml`](docs/openapi.yaml).
-
-## Testing
-
-```bash
-cd backend && ./gradlew test     # unit (ATT&CK classifier) + MockMvc integration + auth
 ```
+frontend/      화면
+backend/       서버
+vm_scripts/    VM에서 쓰는 Sysmon 설정과 기록 전송 스크립트
+network/       네트워크 격리 설계 (적용 전)
+novnc_docker/  VM 화면 중계 (noVNC 1.6.0 사본)
+docs/          위협 모델, API 명세
+```
+
+- [위협 모델](docs/THREAT_MODEL.md): 어떤 위험이 있고 어디까지 막았는지 정리한 문서
+- [API 명세](docs/openapi.yaml): 서버가 받는 요청과 응답

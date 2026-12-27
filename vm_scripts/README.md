@@ -1,8 +1,8 @@
 # Guest VM scripts — detonation telemetry
 
-These run **inside the Windows detonation guest**. They turn the VM from a screen you watch over
-noVNC into an instrumented sandbox that reports what the malware actually did, which the backend then
-maps to MITRE ATT&CK (see `docs/THREAT_MODEL.md` and the backend telemetry endpoints).
+These run **inside the Windows training VM**. They report what happened in the VM during a drill (the
+simulation script and ordinary Windows activity alike), which the backend then maps to MITRE ATT&CK
+(see `docs/THREAT_MODEL.md` and the backend telemetry endpoints).
 
 ## Pipeline
 
@@ -10,8 +10,8 @@ maps to MITRE ATT&CK (see `docs/THREAT_MODEL.md` and the backend telemetry endpo
 Sysmon (in guest)  ->  ship_telemetry.ps1  ->  POST /api/runs/{runId}/telemetry  ->  backend classifies -> GET /api/runs/{runId}/report
 ```
 
-The backend, not the guest, assigns ATT&CK techniques, so a compromised guest cannot forge the
-analysis verdict.
+The backend, not the guest, assigns ATT&CK techniques. The events themselves are not authenticated yet,
+so anyone who can reach the backend can post made-up events and change the result.
 
 ## One-time guest setup (then capture the `clean` snapshot)
 

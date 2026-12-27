@@ -1,13 +1,15 @@
 # Hacksim — Threat Model
 
-> Status: living document (skeleton). Last updated: 2026-12-03.
-> Methodology: STRIDE, scoped to the malware-detonation platform.
+> Status: living document (skeleton). Last updated: 2026-12-27.
+> Methodology: STRIDE, scoped to the malicious-file drill platform.
 
-Hacksim intentionally executes **real malware** inside a VM so users can observe its behaviour.
-That makes the platform itself a high-value, high-risk target: a flaw here doesn't just leak data,
-it can let attacker-controlled code escape the sandbox onto the host or the operator's network.
-This document captures the assets, trust boundaries, and threats so the design can be reasoned about
-deliberately rather than by accident.
+Hacksim runs **self-written simulation scripts, not real malware**, inside a Windows VM so employees can
+see what opening a malicious file looks like. This model deliberately plans for a worse case: it treats
+the code in the guest as if it were hostile, so the design would still hold if a script misbehaved.
+"Malware" below means that assumed hostile code.
+
+Some controls exist only as code or as a design and have not been verified on the current VM. The status
+column says which.
 
 ---
 
@@ -15,15 +17,15 @@ deliberately rather than by accident.
 
 | Component | Tech | Role |
 |-----------|------|------|
-| Web UI | React (CRA) | Learning content, safe in-browser simulation, triggers real detonation |
+| Web UI | React (CRA) | Learning content, safe in-browser simulation, starts the VM drill |
 | Backend | Spring Boot, Java 17 | Exposes `POST /api/start-simulation/{type}`, orchestrates the guest VM via `vmrun` |
-| Detonation VM | VMware Fusion guest (Windows) | Where the actual malware shortcut is executed |
+| Detonation VM | VMware Fusion guest (Windows) | Where the simulation script is executed |
 | noVNC | Docker (websockify) | Streams the guest screen to the browser (`:8080` → VNC `:5901`) |
 | AI assessment | Claude API (Anthropic Java SDK) | Explains each run from its telemetry, recommends defences, publishes a Markdown report |
 
 Detonation flow: UI → `POST /api/start-simulation/{type}` → backend resolves a configured shortcut →
 `vmrun revertToSnapshot` (clean baseline) → `vmrun start` → settle delay → `vmrun runProgramInGuest`
-launches the malware → user watches via noVNC.
+launches the simulation script → user watches via noVNC.
 
 ---
 
@@ -64,15 +66,15 @@ dashed boundary line is an entry point an attacker can target.
 
 ## 4. STRIDE analysis
 
-Legend for mitigation status: ✅ implemented · 🟡 partial · ⬜ planned.
+Legend for mitigation status: ✅ implemented · 🟡 partial or unverified · ⬜ planned (design only).
 
 ### Boundary (1): Browser ↔ Backend
 
 | STRIDE | Threat | Mitigation | Status |
 |--------|--------|------------|--------|
-| Spoofing | Anyone on the network calls the trigger endpoint | `X-API-Key` required on the detonation trigger (`ApiKeyAuthFilter`); rejected attempts are logged | ✅ |
+| Spoofing | Anyone on the network calls the trigger endpoint | `X-API-Key` required on the detonation trigger (`ApiKeyAuthFilter`); rejected attempts are logged. The default key ships in the React bundle, so it stops accidental calls, not deliberate ones | 🟡 |
 | Tampering | Malicious `simulationType` path value | Type is mapped against a fixed allowlist of configured shortcuts; unknown → 404 | ✅ |
-| Repudiation | No record of who triggered what detonation | Every request persisted as a `DetonationRun` (scenario, client IP, status, timestamps) | ✅ |
+| Repudiation | No record of who triggered what detonation | Every accepted request is persisted as a `DetonationRun` (scenario, client IP, status, timestamps). There is no login, so this identifies an IP address, not a person | 🟡 |
 | Information disclosure | Verbose error messages return raw `vmrun` output to the client | Return generic errors to client, keep detail in server logs; add `@ControllerAdvice` | 🟡 |
 | Denial of service | Unauthenticated endpoint can be hammered; each call blocks a request thread | Rate limiting + move detonation to an async job queue (Phase 5) | ⬜ |
 | Elevation of privilege | CORS `allowCredentials(true)` with configurable origins | Origins are allowlisted via config (no `*`); review before exposing publicly | 🟡 |
@@ -89,7 +91,7 @@ Legend for mitigation status: ✅ implemented · 🟡 partial · ⬜ planned.
 
 | STRIDE | Threat | Mitigation | Status |
 |--------|--------|------------|--------|
-| Tampering | Malware persists across runs, contaminating later detonations | **Auto-revert to a clean snapshot before every run** (`vmrun revertToSnapshot`) | ✅ |
+| Tampering | Malware persists across runs, contaminating later detonations | Auto-revert to a clean snapshot before every run (`vmrun revertToSnapshot`) is implemented, but the current VM has no snapshot, so it is unverified | 🟡 |
 | Elevation of privilege | VM escape / hypervisor exploit reaches the host | Keep VMware patched; disable shared folders, clipboard, drag-and-drop; no host mounts | ⬜ |
 | Information disclosure | Shared folders expose host files to malware | Disable host↔guest shared folders entirely | ⬜ |
 | Spoofing | Snapshot is not actually clean (taken from an infected state) | Document a verified procedure for capturing the `clean` snapshot | ⬜ |
@@ -98,16 +100,16 @@ Legend for mitigation status: ✅ implemented · 🟡 partial · ⬜ planned.
 
 | STRIDE | Threat | Mitigation | Status |
 |--------|--------|------------|--------|
-| Information disclosure | Malware exfiltrates data to real external C2 | Host-only vmnet + INetSim sink answers DNS/HTTP locally — see `network/` | 🟡 |
-| Denial of service / spread | Worm-type samples scan and infect the LAN | No bridged/NAT adapter; isolated private vmnet only (`network/README.md`) | 🟡 |
-| Tampering | Malware downloads a second-stage payload from the internet | No real egress; `vm_scripts/verify_isolation.ps1` gates the baseline snapshot | 🟡 |
+| Information disclosure | Malware exfiltrates data to real external C2 | Design only: host-only vmnet + INetSim sink answering DNS/HTTP locally (see `network/`). The current VM is on a bridged adapter | ⬜ |
+| Denial of service / spread | Worm-type samples scan and infect the LAN | Design only: isolated private vmnet with no bridged/NAT adapter (`network/README.md`). Today's scripts contain no spreading code | ⬜ |
+| Tampering | Malware downloads a second-stage payload from the internet | Design only: no real egress, checked by `vm_scripts/verify_isolation.ps1` before the baseline snapshot | ⬜ |
 
 ### Boundary (5): Backend ↔ Claude API
 
 | STRIDE | Threat | Mitigation | Status |
 |--------|--------|------------|--------|
 | Tampering | Prompt injection: a file name / command line / DNS name tells the model to call the run benign | AI only explains — ATT&CK verdicts stay with `AttackClassifier` and AI output never feeds back; telemetry is fenced as data with `<`/`>` escaped; the model reports manipulation attempts as findings (ATLAS AML.T0051) | ✅ |
-| Tampering | Model cites evidence that does not exist (hallucinated or injected) | Structured output schema + `AssessmentValidator` checks every cited event id against the events actually sent | 🟡 |
+| Tampering | Model cites evidence that does not exist (hallucinated or injected) | Structured output schema. `AssessmentValidator` drops injection reports that cite unknown event ids; the same check for findings is not implemented yet | 🟡 |
 | Information disclosure | Operator data leaves the lab inside the prompt | Only run id, scenario, rule verdicts and clipped event fields are sent — never client IP, guest credentials or config | ✅ |
 | Information disclosure | AI/telemetry text injects links, images or HTML into the dashboard or Markdown report | React renders text only (no `dangerouslySetInnerHTML`); Markdown export escapes link/image/HTML syntax and puts telemetry in code spans | ✅ |
 | Denial of service (of wallet) | Unauthenticated telemetry ingest triggers unlimited paid calls | No endpoint triggers an assessment; one per new event count, capped per run, bounded single-thread queue that drops overflow; feature is opt-in | ✅ |
@@ -118,11 +120,12 @@ Legend for mitigation status: ✅ implemented · 🟡 partial · ⬜ planned.
 
 ## 5. Key residual risks (today)
 
-1. **Detonation trigger now requires an API key** (`ApiKeyAuthFilter`, rejects logged) — the former
-   top gap is closed. Remaining hardening: per-key rate limiting and a real IdP in production. *(Phase 4 done)*
-2. **Network isolation depends on operator setup** — the isolated-vmnet + INetSim design and a
-   pre-snapshot verification script ship in `network/`, but isolation is only real once the lab is
-   wired that way; `verify_isolation.ps1` is the gate that proves it. *(Phase 2 — design done)*
+1. **There is no login.** Starting a drill requires an API key (`ApiKeyAuthFilter`, rejects logged), but the
+   default key is public in the frontend bundle, and reading runs or posting telemetry needs no key at all.
+   Accounts, roles and an access log are planned.
+2. **Network isolation is only a design.** The isolated-vmnet + INetSim design and a verification script
+   exist (`network/`, `vm_scripts/verify_isolation.ps1`), but the current VM is bridged to the ordinary
+   network. Never run a real sample on it.
 3. **Host-coupled, hard to contain** — runs on the operator's personal machine with no documented
    hardening of the VMware host↔guest channel. *(Phase 2/5)*
 4. **Telemetry ingest is unauthenticated** — anyone who can reach the backend can attach fabricated
